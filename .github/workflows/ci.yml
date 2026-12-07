@@ -1,0 +1,23 @@
+name: CI
+
+# The bundle CI the platform ships, in x-lang's .github/workflows/bundle.yml:
+# the suite on every operating system x-lang is tested on, against the release
+# bundle.xon declares and against main.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Weekly, because x-lang can move while this repository sits still.
+  schedule:
+    - cron: '0 6 * * 1'
+
+jobs:
+  ci:
+    uses: jonruttan/x-lang/.github/workflows/bundle.yml@ci/bundle-setup
+    with:
+      # window/sdl opens libSDL3, which no runner image carries: macOS takes
+      # Homebrew's, Linux builds it once into ~/.sdl3.
+      setup: tests/sdl3-install.sh
+      setup-cache: ~/.sdl3
