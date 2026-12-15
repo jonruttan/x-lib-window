@@ -15,7 +15,7 @@ on:
 
 jobs:
   ci:
-    uses: jonruttan/x-lang/.github/workflows/bundle.yml@ci/bundle-setup
+    uses: jonruttan/x-lang/.github/workflows/bundle.yml@main
     with:
       # window/sdl opens libSDL3, which no runner image carries: macOS takes
       # Homebrew's, Linux builds it once into ~/.sdl3.
