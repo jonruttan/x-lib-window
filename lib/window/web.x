@@ -81,7 +81,7 @@
 (import x/codec/bytes)
 (import x/codec/sha1)
 (import x/codec/base64)
-(import x/core/doors char->int ffi-dlopen ffi-dlsym int% int/ int->ptr ptr->int ptr-call ptr-set! str->ptr str-byte-ref str-make)
+(import x/core/doors char->int ffi-dlopen ffi-dlsym int% int* int+ int- int/ int= int->ptr ptr->int ptr-call ptr-set! str->ptr str-byte-ref str-make)
 
 (def-class Web ()
   (doc "A window in a browser tab: Sdl's messages answered by a page that shows an RGBA picture on a canvas, plays signed 16-bit sound through Web Audio, and sends keys, the mouse and gamepad input back over a WebSocket."
@@ -687,7 +687,22 @@ connect();requestAnimationFrame(padLoop);
         (sample "(Web %send-rows! win frame sent 8 2 (Web %libc))" "nil"))
       (def fp (ptr->int (str->ptr frame)))
       (def sp (ptr->int (str->ptr sent)))
-      (def alike? (fn (_ y) (= 0 (ptr-call (first libc) (int->ptr (+ fp (* y row))) (int->ptr (+ sp (* y row))) row))))
+      (def cmp (first libc))
+      ; A call to memcmp costs far more than the bytes it compares, a whole
+      ; frame included, so rows that are alike are passed over in stretches:
+      ; whether a stretch is alike is one call, and the first row that
+      ; differs is found by halving.  Rows that differ are met one by one.
+      (def alike?
+        (fn (_ y n)
+          (int= 0 (ptr-call cmp (int->ptr (int+ fp (int* y row))) (int->ptr (int+ sp (int* y row))) (int* n row)))))
+      (def halved
+        (fn (_ go lo hi mid) (match ((alike? lo (int- mid lo)) (go mid hi)) (#t (go lo mid)))))
+      ; One of rows LO to HI differs: the first that does.
+      (def differing
+        (fn (go lo hi) (match ((int= (int+ lo 1) hi) lo) (#t (halved go lo hi (int/ (int+ lo hi) 2))))))
+      ; The first row from Y that differs, H for none; and from K the first alike.
+      (def differs-from (fn (_ y) (match ((int= y h) h) ((alike? y (int- h y)) h) (#t (differing y h)))))
+      (def alike-from (fn (go k) (match ((int= k h) h) ((alike? k 1) k) (#t (go (int+ k 1))))))
       (def head (str-make 9))
       (def send! (fn (_ y n)
                    (def hp (str->ptr head))
@@ -696,12 +711,9 @@ connect();requestAnimationFrame(padLoop);
                    (Web %put-be! hp 5 n 4)
                    (ptr-call (rest libc) (int->ptr (+ sp (* y row))) (int->ptr (+ fp (* y row))) (* n row))
                    (Web %send! win 2 head 9 (int->ptr (+ fp (* y row))) (* n row))))
-      (let go ((y 0) (from -1))
-        (match
-          ((= y h) (when (< -1 from) (send! from (- y from))))
-          ((alike? y) (do (when (< -1 from) (send! from (- y from))) (go (+ y 1) -1)))
-          ((< from 0) (go (+ y 1) y))
-          (#t (go (+ y 1) from))))
+      (def run! (fn (_ from to) (send! from (int- to from)) to))
+      (def runs! (fn (go from) (match ((int= from h) ()) (#t (go (differs-from (run! from (alike-from (int+ from 1)))))))))
+      (runs! (differs-from 0))
       ())
 
     (method show! (self (param win VECTOR "A window from open")

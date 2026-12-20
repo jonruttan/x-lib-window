@@ -299,6 +299,37 @@ and does not wait for the rest.
 ---
     ((130 49 70) (130 25 82 0 0 0 1 0 0 0 1 0 200 0 0 0 0 0 0 0 0 0 0 0 0 0 0) (129 4 112 105 110 103))
 
+### rows that changed apart are sent as runs apart, the alike rows between them passed over
+
+Eight rows of one pixel: rows 1 and 2 change, and row 6.  The page gets
+rows 1 to 2 as one run and row 6 as another, and none of rows 3 to 5.
+
+```x
+(do (import window/web) (import x/sys/socket) (import x/core/doors ptr-set! str->ptr)
+  (Web listen! "127.0.0.1" 0)
+  (def a-win (Web open "t" 1 8 1))
+  (def a-port (Socket local-port (Web %ref a-win (lit listener))))
+  (def a-c (Socket tcp-connect "127.0.0.1" a-port))
+  (Socket send a-c (Str8 append "GET /socket HTTP/1.1\r\nUpgrade: websocket\r\n"
+                              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"))
+  (Web poll)
+  (Socket recv a-c 4096)
+  (def a-buf (Web canvas a-win))
+  (Web show! a-win a-buf)
+  (ptr-set! (str->ptr a-buf) 4 11 1)
+  (ptr-set! (str->ptr a-buf) 8 22 1)
+  (ptr-set! (str->ptr a-buf) 24 33 1)
+  (Web show! a-win a-buf)
+  ; the whole frame is 2 + 1 + 32 bytes, the runs 2 + 9 + 8 and 2 + 9 + 4
+  (def a-got (let more ((got ())) (if (>= (List length got) 69) got (more (List append got (Socket recv-bytes a-c 128))))))
+  (Web close a-win)
+  (Socket close a-c)
+  (list (List take 19 (List drop 35 a-got))
+        (List drop 54 a-got)))
+```
+---
+    ((130 17 82 0 0 0 1 0 0 0 2 11 0 0 0 22 0 0 0) (130 13 82 0 0 0 6 0 0 0 1 33 0 0 0))
+
 ### a page that goes away is waited for again, and poll answers nil
 
 ```x
