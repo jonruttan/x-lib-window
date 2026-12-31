@@ -20,3 +20,6 @@ jobs:
     uses: jonruttan/x-lang/.github/workflows/bundle-release.yml@main
     with:
       tag: ${{ inputs.tag }}
+      # window/sdl's specs open libSDL3, which the runner lacks: as ci.yml's.
+      setup: tests/sdl3-install.sh
+      setup-cache: ~/.sdl3
