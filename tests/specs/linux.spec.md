@@ -33,7 +33,7 @@ there, so open takes neither.
   (ev! 2 1 30 2)
   (ev! 3 0 0 0)
   (ev! 4 1 30 0)
-  (def win (Vector make 15 ()))
+  (def win (Vector make 16 ()))
   (Linux %set! win (lit mods) 0)
   (Linux %events! win buf (* 5 sz))
   (Linux %ref win (lit events)))
@@ -41,13 +41,40 @@ there, so open takes neither.
 ---
     (('key-down 1073742049 1 #f) ('key-down 97 1 #f) ('key-down 97 1 #t) ('key-up 97 1 #f))
 
+### what a key types follows its key-down once text events are asked for: shift's signs as a US keyboard has them; control, a release and a named key type nothing
+
+```x
+(do (import window/linux)
+  (def win (Vector make 16 ()))
+  (Linux %set! win (lit mods) 0)
+  (def typed (fn (_ codes)
+    (do (Linux %set! win (lit events) ())
+        (List for-each (fn (_ c) (do (Linux %key-event! win c 1) (Linux %key-event! win c 0))) codes)
+        (List map (fn (_ e) (List ref 1 e))
+          (List filter (fn (_ e) (eq? (first e) (lit text))) (Linux %ref win (lit events)))))))
+  (def off (typed (list 30)))
+  (Linux text! win #t)
+  (def plain (typed (list 30 3 57 28 103)))
+  (Linux %key-event! win 42 1)
+  (def shifted (typed (list 30 3 53 43 40 57)))
+  (Linux %key-event! win 42 0)
+  (Linux %key-event! win 29 1)
+  (def control (typed (list 46)))
+  (Linux %key-event! win 29 0)
+  (Linux %set! win (lit events) ())
+  (Linux %key-event! win 30 1)
+  (list off plain shifted control (Linux %ref win (lit events))))
+```
+---
+    (() ("a" "2" " ") ("A" "@" "?" "|" "\"" " ") () (('key-down 97 0 #f) ('text "a")))
+
 ## the picture's place
 
 ### whole multiples leave bars; fit keeps the shape and fills one way
 
 ```x
 (do (import window/linux)
-  (def win (Vector make 15 ()))
+  (def win (Vector make 16 ()))
   (Linux %set! win (lit sw) 1280)
   (Linux %set! win (lit sh) 800)
   (Linux %set! win (lit w) 640)

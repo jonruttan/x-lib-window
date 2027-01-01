@@ -25,6 +25,7 @@
 ;   (Web poll)                  -> the next event, or nil
 ;   (Web post-key! code)        -> queues a key-down event, as a key press
 ;   (Web fullscreen! win on)    -> asks the page for fullscreen, or back
+;   (Web text! win on)          -> win; poll answers what is typed too, or not
 ;   (Web key name) (Web keys) (Web buttons) (Web axes) -> as Sdl's
 ;   (Web close win)             -> the page told, the sockets closed
 ;   (Web audio-open rate chans) -> a stream of signed 16-bit frames
@@ -65,7 +66,9 @@
 ; box on the page, whole and toward zero, below 0 or past the size in the
 ; bars beside it, as Sdl's poll gives them with the window.  A motion's held
 ; buttons come as Sdl's flags, "mouse-motion 12 5 1", and poll answers them
-; as names.  The wheel comes as whole steps, "mouse-wheel 0 1 12 5", a step
+; as names.  What a key typed, when text! asked for it, comes as its
+; character's code point, "text 64", and poll answers it as a string.
+; The wheel comes as whole steps, "mouse-wheel 0 1 12 5", a step
 ; a wheel's notch (100 pixels or 3 lines of the browser's), DY positive away
 ; from the user as Sdl's, the part steps gathered on the page; the page
 ; keeps the wheel from scrolling or zooming the canvas.  The context menu is kept off the canvas, so a right click there
@@ -81,6 +84,7 @@
 (import x/codec/bytes)
 (import x/codec/sha1)
 (import x/codec/base64)
+(import x/codec/utf8 utf8-encode)
 (import x/core/doors char->int ffi-dlopen ffi-dlsym int% int* int+ int- int/ int= int->ptr ptr->int ptr-call ptr-set! str->ptr str-byte-ref str-make)
 
 (def-class Web ()
@@ -100,6 +104,7 @@ var punct={Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']',Backslash:String
 var BN=['south','east','west','north','left-shoulder','right-shoulder','','','back','start','left-stick','right-stick','dpad-up','dpad-down','dpad-left','dpad-right','guide'];
 var AN=['left-x','left-y','right-x','right-y'];
 function fit(){dens();if(!W)return;var d=devicePixelRatio||1,vw=innerWidth,vh=innerHeight,s=Math.min(vw*d/W,vh*d/H);if(mode=='whole')s=Math.max(1,Math.floor(s));var cw=Math.round(W*s/d),ch=Math.round(H*s/d);c.style.width=cw+'px';c.style.height=ch+'px';c.style.left=((vw-cw)>>1)+'px';c.style.top=((vh-ch)>>1)+'px';}
+var typing=false;
 var told=0,vt='';function dens(){var n=Math.max(1,Math.round(devicePixelRatio||1)),v=innerWidth+' '+innerHeight;if(!ws||ws.readyState!=1)return;if(n!=told){told=n;ws.send('density '+n);}if(v!=vt){vt=v;ws.send('view '+v);}}
 addEventListener('resize',fit);
 function send(t){if(ws&&ws.readyState==1)ws.send(t);}
@@ -110,6 +115,7 @@ if(k=='title')document.title=a.slice(1).join(' ');
 else if(k=='size'){W=+a[1];H=+a[2];c.width=W;c.height=H;img=g.createImageData(W,H);fit();}
 else if(k=='scaling'){mode=a[1];fit();}
 else if(k=='fullscreen')full(a[1]=='1');
+else if(k=='text')typing=a[1]=='1';
 else if(k=='audio-open')streams[a[1]]={rate:+a[2],chans:+a[3],next:0,nodes:[]};
 else if(k=='audio-clear')stop(a[1]);
 else if(k=='audio-close'){stop(a[1]);delete streams[a[1]];}}
@@ -119,7 +125,7 @@ var src=ac.createBufferSource();src.buffer=ab;src.connect(ac.destination);var t=
 src.onended=function(){var i=s.nodes.indexOf(src);if(i>=0)s.nodes.splice(i,1);};}
 function data(buf){var b=new Uint8Array(buf),v=new DataView(buf);if(b[0]==70){if(img&&b.length>=1+W*H*4){img.data.set(b.subarray(1,1+W*H*4));g.putImageData(img,0,0);}}
 else if(b[0]==82){var y=v.getUint32(1),n=v.getUint32(5);if(img&&y+n<=H&&b.length>=9+n*W*4){img.data.set(b.subarray(9,9+n*W*4),y*W*4);g.putImageData(img,0,0,0,y,W,n);}}else if(b[0]==65)play(b[1],buf);}
-function connect(){ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/socket');ws.binaryType='arraybuffer';ws.onopen=function(){told=0;vt='';dens();};
+function connect(){ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/socket');ws.binaryType='arraybuffer';ws.onopen=function(){told=0;vt='';typing=false;dens();};
 ws.onmessage=function(e){if(typeof e.data=='string')control(e.data.split(' '));else data(e.data);};
 ws.onclose=function(){ws=null;setTimeout(connect,1000);};}
 function wake(){if(!ac){var A=window.AudioContext||window.webkitAudioContext;if(A)ac=new A();}if(ac&&ac.state=='suspended')ac.resume();if(want)full(true);}
@@ -128,7 +134,8 @@ if(/^F[0-9]+$/.test(k)){var f=+k.slice(1);if(f>=1&&f<=12)return 1073741881+f;}
 if(/^Key[A-Z]$/.test(k))return k.charCodeAt(3)+32;if(/^Digit[0-9]$/.test(k))return k.charCodeAt(5);if(/^Numpad[0-9]$/.test(k))return k.charCodeAt(6);
 if(punct[k])return punct[k].charCodeAt(0);if(e.key&&e.key.length==1)return e.key.toLowerCase().charCodeAt(0);return 0;}
 function mods(e){return (e.shiftKey?1:0)|(e.ctrlKey?64:0)|(e.altKey?256:0)|(e.metaKey?1024:0);}
-function key(down){return function(e){wake();var k=code(e);if(!k)return;e.preventDefault();send((down?'key-down ':'key-up ')+k+' '+mods(e)+' '+(e.repeat?1:0));};}
+function type(e){if(!typing||e.metaKey||(e.ctrlKey&&!e.getModifierState('AltGraph')))return;var s=Array.from(e.key);if(s.length==1)send('text '+s[0].codePointAt(0));}
+function key(down){return function(e){wake();var k=code(e);if(!k)return;e.preventDefault();send((down?'key-down ':'key-up ')+k+' '+mods(e)+' '+(e.repeat?1:0));if(down)type(e);};}
 addEventListener('keydown',key(true));addEventListener('keyup',key(false));
 var MB=['left','middle','right','x1','x2'],mx=null,my=null,mh=-1;
 function at(e){var r=c.getBoundingClientRect();return [Math.trunc((e.clientX-r.left)*W/r.width),Math.trunc((e.clientY-r.top)*H/r.height)];}
@@ -199,8 +206,9 @@ connect();requestAnimationFrame(padLoop);
     ; nil, the picture's width and height, the title, the bytes read from the
     ; page and not yet whole messages, the events waiting for poll, the frame
     ; drawn last, the scaling, whether fullscreen, the open streams, the
-    ; page's density, the frame as the page has it, and the connections
-    ; whose requests are not yet whole.
+    ; page's density, the frame as the page has it, the connections whose
+    ; requests are not yet whole, the tab's size and whether text events are
+    ; asked for.
     (method %ref (self (param win VECTOR "A window from open") (param field SYMBOL "A field name"))
       (doc "A field of the window."
         (returns ANY "Its value")
@@ -224,7 +232,7 @@ connect();requestAnimationFrame(padLoop);
         ((eq? field (lit unread)) 5) ((eq? field (lit events)) 6) ((eq? field (lit frame)) 7)
         ((eq? field (lit scaling)) 8) ((eq? field (lit fullscreen)) 9) ((eq? field (lit streams)) 10)
         ((eq? field (lit density)) 11) ((eq? field (lit sent)) 12) ((eq? field (lit pending)) 13)
-        ((eq? field (lit view)) 14)
+        ((eq? field (lit view)) 14) ((eq? field (lit text)) 15)
         (#t (Err raise (lit value) "Web: no such field" field))))
 
     (method %window (self)
@@ -244,7 +252,7 @@ connect();requestAnimationFrame(padLoop);
         (Err raise (lit state) "Web open: a window is open already" ()))
       (def where (first (Web %listen-cell)))
       (def lfd (Socket tcp-listen-on (first where) (List ref 1 where)))
-      (def win (Vector make 15 ()))
+      (def win (Vector make 16 ()))
       (Vector set! 0 lfd win)
       (Web %set! win (lit w) w)
       (Web %set! win (lit h) h)
@@ -427,6 +435,7 @@ connect();requestAnimationFrame(padLoop);
             (Web %tell! win (Str8 append "title " (Web %ref win (lit title))))
             (Web %tell! win (Str8 append "scaling " (Str8 str (Web %ref win (lit scaling)))))
             (when (Web %ref win (lit fullscreen)) (Web %tell! win "fullscreen 1"))
+            (when (Web %ref win (lit text)) (Web %tell! win "text 1"))
             (List for-each (fn (_ s) (Web %tell! win (Web %opened s))) (Web %ref win (lit streams)))
             (Web present! win)))
       ())
@@ -540,7 +549,7 @@ connect();requestAnimationFrame(padLoop);
               (go (rest l) (+ i 1) (pair (- (| a b) (& a b)) acc)))))))
 
     (method %event (self (param bytes LIST "A text message's bytes: an event's words"))
-      (doc "The event a message names: its first word a symbol, each other word a number when it reads as one and a symbol when not; a mouse-motion's flags become the names of the buttons held, as Sdl's."
+      (doc "The event a message names: its first word a symbol, each other word a number when it reads as one and a symbol when not; a mouse-motion's flags become the names of the buttons held, as Sdl's, and a text's code point its character."
         (returns LIST "The event")
         (example "(Web %event (list 112 97 100 45 117 112 32 115 111 117 116 104 32 48))" "('pad-up 'south 0)")
         (example "(Web %event (list 109 111 117 115 101 45 109 111 116 105 111 110 32 49 32 50 32 53))" "('mouse-motion 1 2 ('left 'right))"))
@@ -553,9 +562,12 @@ connect();requestAnimationFrame(padLoop);
                      ((null? l) (List reverse (if (null? chars) acc (pair (word chars) acc))))
                      ((= (first l) 32) (go (rest l) () (if (null? chars) acc (pair (word chars) acc))))
                      (#t (go (rest l) (pair (first l) chars) acc)))))
-      (if (and (= (List length event) 4) (eq? (first event) (lit mouse-motion)))
-        (list (lit mouse-motion) (List ref 1 event) (List ref 2 event) (Sdl %held (List ref 3 event)))
-        event))
+      (match
+        ((and (= (List length event) 4) (eq? (first event) (lit mouse-motion)))
+          (list (lit mouse-motion) (List ref 1 event) (List ref 2 event) (Sdl %held (List ref 3 event))))
+        ((and (= (List length event) 2) (eq? (first event) (lit text)))
+          (list (lit text) (Web %text (utf8-encode (List ref 1 event)))))
+        (#t event)))
 
     (method %text (self (param bytes LIST "Byte values"))
       (doc "A string of the bytes."
@@ -730,6 +742,16 @@ connect();requestAnimationFrame(padLoop);
         (sample "(Web read-pixels win)" "the drawn frame"))
       (Web %ref win (lit frame)))
 
+    (method text! (self (param win VECTOR "A window from open") (param on BOOL "#t for text events, #f for none"))
+      (doc "Have poll answer what the keyboard types, as well as which keys are pressed: a (text STRING) event after the key-down that typed it, by the browser's own layout, as Sdl's. Off until asked for, and until the page has heard."
+        (note "STRING is one character in UTF-8. What a dead key or an input method composes is not sent.")
+        (returns VECTOR "The window")
+        (sample "(Web text! win #t)" "win"))
+      (Web %set! win (lit text) on)
+      (Web %serve! win)
+      (Web %tell! win (if on "text 1" "text 0"))
+      win)
+
     (method fullscreen! (self (param win VECTOR "A window from open") (param on BOOL "#t for fullscreen, #f for a window"))
       (doc "Ask the page to fill the screen, or to leave it; a browser grants it only after a key or a click."
         (returns VECTOR "The window")
@@ -743,7 +765,7 @@ connect();requestAnimationFrame(padLoop);
       (doc "The next event from the page, or nil; the same events as Sdl's poll answers."
         (note "The mouse's X Y are in the picture's pixels, whole and toward zero; a place in the bars beside the picture lies outside it, below 0 or past its size.")
         (note "A mouse-wheel's DX DY are whole steps, a step a wheel's notch, DX positive to the right and DY away from the user; the page gathers a trackpad's part steps and sends only whole ones.")
-        (returns LIST|NIL "(key-down KEY MOD REPEAT), (key-up KEY MOD REPEAT), (mouse-down BUTTON X Y), (mouse-up BUTTON X Y), (mouse-motion X Y HELD), (mouse-wheel DX DY X Y), (pad-down BUTTON PAD), (pad-up BUTTON PAD), (pad-axis AXIS VALUE PAD), (pad-added PAD) or (pad-removed PAD)")
+        (returns LIST|NIL "(key-down KEY MOD REPEAT), (key-up KEY MOD REPEAT), (text STRING), (mouse-down BUTTON X Y), (mouse-up BUTTON X Y), (mouse-motion X Y HELD), (mouse-wheel DX DY X Y), (pad-down BUTTON PAD), (pad-up BUTTON PAD), (pad-axis AXIS VALUE PAD), (pad-added PAD) or (pad-removed PAD)")
         (sample "(Web poll)" "('key-down 97 0 0)"))
       (def win (Web %window))
       (if (null? win) ()

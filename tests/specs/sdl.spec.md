@@ -123,6 +123,37 @@ pixels it drew. The host needs libSDL3 installed.
 ---
     (('key-down 1073741906 0 #f) #t)
 
+### text! starts and stops SDL's text input, and a text event comes back from poll as its string
+
+SDL's text event: type at 0, the window's id at 16, then a pointer to the
+text on the next word boundary.
+
+```x
+(do (import window/sdl)
+  (import x/codec/bytes)
+  (import x/core/doors ptr->int ptr-call ptr-set! ptr-set-word! str->ptr)
+  (Sdl hint! "SDL_VIDEO_DRIVER" "dummy")
+  (Sdl hint! "SDL_RENDER_DRIVER" "software")
+  (def win (Sdl open "spec" 4 2 1))
+  (def active? (fn (_) (not (= 0 (& 255 (ptr-call (Sdl %sym "SDL_TextInputActive") (first win)))))))
+  (def before (active?))
+  (Sdl text! win #t)
+  (def on (active?))
+  (def said "é@")
+  (def ev (first (Bytes zeros 128)))
+  (ptr-set! (str->ptr ev) 0 771 4)
+  (ptr-set-word! (str->ptr ev) (+ 16 %word-size) (ptr->int (str->ptr said)))
+  (ptr-call (Sdl %sym "SDL_PushEvent") (str->ptr ev))
+  (def got (let next ((e (Sdl poll)))
+             (if (or (null? e) (eq? (first e) (lit text))) e (next (Sdl poll)))))
+  (Sdl text! win #f)
+  (def off (active?))
+  (Sdl close win)
+  (list before on got off))
+```
+---
+    (#f #t ('text "é@") #f)
+
 ### gamepad button and axis events come back from poll by name
 
 SDL's event layout: type at 0, the pad's id at 16, the button or axis at
