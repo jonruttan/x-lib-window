@@ -27,6 +27,7 @@
 ;   (Sdl post-key! code)        -> queues a key-down event, as a key press
 ;   (Sdl fullscreen! win on)    -> the window fullscreen on the desktop, or back,
 ;                                  and raised
+;   (Sdl text! win on)          -> win; poll answers what is typed too, or not
 ;   (Sdl raise! win)            -> win, in front and given the keyboard
 ;   (Sdl buttons) (Sdl axes)    -> gamepad button and axis names
 ;   (Sdl mouse-buttons)         -> mouse button names
@@ -43,9 +44,9 @@
 ; caller keeps a stream fed by asking audio-queued how far ahead it is.
 ; A buffer is a (str make) region of w*h*4 bytes, R G B A per pixel, rows
 ; top to bottom with no padding.  Events are lists: (key-down KEY MOD REPEAT),
-; (key-up KEY MOD REPEAT), (pad-down BUTTON PAD), (pad-up BUTTON PAD),
-; (pad-axis AXIS VALUE PAD), (pad-added PAD), (pad-removed PAD),
-; (mouse-wheel DX DY X Y), (quit), (close), or (other TYPE).  KEY is SDL's keycode: the character's code for
+; (key-up KEY MOD REPEAT), (text STRING), (pad-down BUTTON PAD),
+; (pad-up BUTTON PAD), (pad-axis AXIS VALUE PAD), (pad-added PAD),
+; (pad-removed PAD), (mouse-wheel DX DY X Y), (quit), (close), or (other TYPE).  KEY is SDL's keycode: the character's code for
 ; printable keys, (Sdl key 'up) and the other names in (Sdl keys) for the
 ; rest.  BUTTON and AXIS are names from (Sdl buttons) and (Sdl axes); PAD is
 ; SDL's joystick instance id.  open starts the gamepad subsystem with video,
@@ -296,7 +297,7 @@
         (note "A gamepad is opened when its pad-added arrives and closed at pad-removed; pads already connected at open arrive as pad-added too.")
         (note "The mouse's X Y are in the window's pixels, or in the picture's when the window is given, whole and toward zero; a place in the bars beside the picture lies outside it, below 0 or past its size.")
         (note "A mouse-wheel's DX DY are whole steps, DX positive to the right and DY away from the user, as the wheel turns whatever the system's scrolling direction; a trackpad's part steps gather until they make a whole one, so either may be 0.")
-        (returns LIST|NIL "(key-down KEY MOD REPEAT), (key-up KEY MOD REPEAT), (mouse-down BUTTON X Y), (mouse-up BUTTON X Y), (mouse-motion X Y HELD), (mouse-wheel DX DY X Y), (pad-down BUTTON PAD), (pad-up BUTTON PAD), (pad-axis AXIS VALUE PAD), (pad-added PAD), (pad-removed PAD), (quit), (close) or (other TYPE)")
+        (returns LIST|NIL "(key-down KEY MOD REPEAT), (key-up KEY MOD REPEAT), (text STRING), (mouse-down BUTTON X Y), (mouse-up BUTTON X Y), (mouse-motion X Y HELD), (mouse-wheel DX DY X Y), (pad-down BUTTON PAD), (pad-up BUTTON PAD), (pad-axis AXIS VALUE PAD), (pad-added PAD), (pad-removed PAD), (quit), (close) or (other TYPE)")
         (sample "(Sdl poll)" "(key-down 97 0 #f)")
         (sample "(Sdl poll win)" "(mouse-motion 120 64 (left))"))
       (def ev (first (Bytes zeros (Sdl %event-size))))
@@ -316,6 +317,8 @@
                                    (Sdl %f32-int (ptr-ref p 36 4)) (Sdl %f32-int (ptr-ref p 40 4))))
             ((= type 768) (list (lit key-down) (ptr-ref p 28 4) (ptr-ref p 32 2) (not (= (ptr-ref p 37 1) 0))))
             ((= type 769) (list (lit key-up) (ptr-ref p 28 4) (ptr-ref p 32 2) (not (= (ptr-ref p 37 1) 0))))
+            ; the text follows the window id, on the next word boundary
+            ((= type 771) (list (lit text) (ptr->str (int->ptr (ptr-ref-word p (+ 16 %word-size))))))
             ((= type 1616) (list (lit pad-axis) (Sdl %name (Sdl %axes) (ptr-ref p 20 1))
                                  (Sdl %sint16 (ptr-ref p 24 2)) (ptr-ref p 16 4)))
             ((= type 1617) (list (lit pad-down) (Sdl %name (Sdl %buttons) (ptr-ref p 20 1)) (ptr-ref p 16 4)))
@@ -413,6 +416,14 @@
       ; A Mac's fullscreen in place leaves the keyboard with the window
       ; that had it, the terminal the program started from.
       (Sdl raise! win))
+
+    (method text! (self (param win LIST "A window from open") (param on BOOL "#t for text events, #f for none"))
+      (doc "Have poll answer what the keyboard types, as well as which keys are pressed: a (text STRING) event after the key-down that typed it, by the system's own layout, with its shift, dead keys and input methods. Off until asked for."
+        (note "STRING is UTF-8 and may be more than one character. A key that types nothing, such as an arrow or Enter, has its key-down alone.")
+        (returns LIST "The window")
+        (sample "(Sdl text! win #t)" "win"))
+      (Sdl %ok (ptr-call (Sdl %sym (if on "SDL_StartTextInput" "SDL_StopTextInput")) (List ref 0 win)) "text input")
+      win)
 
     (method raise! (self (param win LIST "A window from open"))
       (doc "Bring the window to the front and give it the keyboard, as far as the system allows: it may refuse to take the keyboard from another program."

@@ -23,6 +23,7 @@
 ;   (Linux wait ms)             -> waits until poll has something to do, ms at most
 ;   (Linux post-key! code)      -> queues a key-down event, as a key press
 ;   (Linux fullscreen! win on)  -> win; the screen is always the window's
+;   (Linux text! win on)        -> win; poll answers what is typed too, or not
 ;   (Linux key name) (Linux keys) (Linux buttons) (Linux axes) -> as Sdl's
 ;   (Linux close win)           -> the console given back, the devices closed
 ;   (Linux audio-open rate chans) -> a stream of signed 16-bit frames
@@ -223,6 +224,25 @@
 (def %modmap
   (lit ((42 . 1) (54 . 2) (29 . 64) (97 . 128) (56 . 256) (100 . 512))))
 
+; The characters a US keyboard types with shift held, beside those it types
+; without; a letter's is its capital.
+(def %plain "`1234567890-=[]\\;',./")
+(def %shifted "~!@#$%^&*()_+{}|:\"<>?")
+
+; What the key K types with the modifiers MODS held, or nil: a key that is no
+; character, or one held with control or alt, types nothing.
+(def %typed
+  (fn (_ k mods)
+    (def shift? (not (= 0 (int& mods 3))))
+    (match ((not (= 0 (int& mods 960))) ())
+           ((if (< k 32) #t (< 126 k)) ())
+           ((not shift?) (bytes->str (list k)))
+           ((if (< 96 k) (< k 123) #f) (bytes->str (list (- k 32))))
+           (#t ((fn (_ c)
+                  (def i (Str8 index-of c %plain))
+                  (if (null? i) c (Str8 sub i 1 %shifted)))
+                (bytes->str (list k)))))))
+
 (def-class Linux ()
   (doc "A window on the Linux console: Sdl's messages answered by the framebuffer, the kernel's input devices and ALSA's playback device, through syscalls alone."
     (note "open uses /dev/fb0 and its geometry in /sys/class/graphics/fb0, every /dev/input/event*, /dev/snd/pcmC0D0p for sound and /dev/tty0 for the console, unless devices! names others.")
@@ -308,7 +328,8 @@
     ; width, height and row stride in bytes, the picture's width and height,
     ; the title, the frame drawn last, the scaling, the screen's buffer and
     ; where the picture lies in it, the events waiting for poll, the input
-    ; devices' descriptors, the console's descriptor and the modifiers held.
+    ; devices' descriptors, the console's descriptor, the modifiers held and
+    ; whether text events are asked for.
     (method %field (self (param field SYMBOL "A field name"))
       (doc "The slot that holds a field of the window."
         (returns INTEGER "The slot")
@@ -319,6 +340,7 @@
         ((eq? field (lit title)) 6) ((eq? field (lit frame)) 7) ((eq? field (lit scaling)) 8)
         ((eq? field (lit out)) 9) ((eq? field (lit place)) 10) ((eq? field (lit events)) 11)
         ((eq? field (lit inputs)) 12) ((eq? field (lit console)) 13) ((eq? field (lit mods)) 14)
+        ((eq? field (lit text)) 15)
         (#t (Err raise (lit value) "Linux: no such field" field))))
 
     (method %ref (self (param win VECTOR "A window from open") (param field SYMBOL "A field name"))
@@ -372,7 +394,7 @@
       (def fb (File open (Linux %device 0) (lit rdwr)))
       (when (< fb 0) (Err raise (lit io) "Linux open: cannot open the framebuffer" (Linux %device 0)))
       (%jit-try!)
-      (def win (Vector make 15 ()))
+      (def win (Vector make 16 ()))
       (Linux %set! win (lit fb) fb)
       (Linux %set! win (lit sw) (first size))
       (Linux %set! win (lit sh) (List ref 1 size))
@@ -510,6 +532,14 @@
         (sample "(Linux read-pixels win)" "the drawn frame"))
       (Linux %ref win (lit frame)))
 
+    (method text! (self (param win VECTOR "A window from open") (param on BOOL "#t for text events, #f for none"))
+      (doc "Have poll answer what the keyboard types, as well as which keys are pressed: a (text STRING) event after the key-down that typed it, as Sdl's. Off until asked for."
+        (note "The layout is a US keyboard's, as the keycodes are. Caps lock is not counted.")
+        (returns VECTOR "The window")
+        (sample "(Linux text! win #t)" "win"))
+      (Linux %set! win (lit text) on)
+      win)
+
     (method fullscreen! (self (param win VECTOR "A window from open") (param on BOOL "#t for fullscreen, #f for a window"))
       (doc "Taken for Sdl's sake: the window has the whole screen either way."
         (returns VECTOR "The window")
@@ -545,7 +575,7 @@
       ())
 
     (method %key-event! (self (param win VECTOR "A window from open") (param code INTEGER "Linux's key number") (param value INTEGER "1 pressed, 2 repeating, 0 released"))
-      (doc "Queue one key's event, its modifiers counted first; a key with no SDL keycode is not queued."
+      (doc "Queue one key's event, its modifiers counted first, then what it types when text events are asked for; a key with no SDL keycode is not queued."
         (returns ANY "nil")
         (sample "(Linux %key-event! win 30 1)" "nil"))
       (def bit (%lookup code %modmap))
@@ -556,7 +586,10 @@
             (+ (int& (Linux %ref win (lit mods)) (- 65535 bit)) bit))))
       (def k (Linux %keycode code))
       (unless (null? k)
-        (Linux %queue! win (list (if (= value 0) (lit key-up) (lit key-down)) k (Linux %ref win (lit mods)) (= value 2))))
+        (let ((typed (if (= value 0) () (if (Linux %ref win (lit text)) (%typed k (Linux %ref win (lit mods))) ()))))
+          (do
+            (Linux %queue! win (list (if (= value 0) (lit key-up) (lit key-down)) k (Linux %ref win (lit mods)) (= value 2)))
+            (unless (null? typed) (Linux %queue! win (list (lit text) typed))))))
       ())
 
     (method %keycode (self (param code INTEGER "Linux's key number"))

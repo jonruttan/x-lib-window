@@ -22,6 +22,14 @@ uses.
 | `window/web` | `Web` | the same messages in a browser tab, over a WebSocket, with nothing outside x |
 | `window/linux` | `Linux` | the same messages on the Linux console: the framebuffer, input devices and ALSA |
 
+`poll` answers which keys are pressed. A program that takes text asks for
+what they type as well, by the keyboard's own layout:
+
+```x
+(Sdl text! win #t)
+(Sdl poll)   ; ('key-down 50 1 #f), then ('text "@")
+```
+
 ## Using it
 
 Installed under x's `bundles/` directory, an import of a `window/` module

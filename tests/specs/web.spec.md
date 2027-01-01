@@ -53,6 +53,39 @@ on port 0 and reads the port back with local-port.
 ---
     (('mouse-wheel 0 1 12 5) ('mouse-wheel -2 -3 0 -1))
 
+### a text message's code point is its character, a digit's and a space's too
+
+```x
+(do (import window/web) (import x/core/doors char->int)
+  (def w-msg (fn (_ s) (Web %event (List map char->int (Str8 ->list s)))))
+  (list (w-msg "text 64") (w-msg "text 50") (w-msg "text 32") (w-msg "text 233") (w-msg "text 128512")))
+```
+---
+    (('text "@") ('text "2") ('text " ") ('text "é") ('text "😀"))
+
+### text! tells the page, and a page that connects later is told too
+
+```x
+(do (import window/web) (import x/sys/socket)
+  (Web listen! "127.0.0.1" 0)
+  (def w-win (Web open "Typing" 2 1 1))
+  (def w-port (Socket local-port (Web %ref w-win (lit listener))))
+  (Web text! w-win #t)
+  (def w-c (Socket tcp-connect "127.0.0.1" w-port))
+  (Socket send w-c (Str8 append "GET /socket HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+                              "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                              "Sec-WebSocket-Version: 13\r\n\r\n"))
+  (Web poll)
+  (def w-told (Socket recv w-c 4096))
+  (Web text! w-win #f)
+  (def w-then (Socket recv w-c 4096))
+  (Web close w-win)
+  (Socket close w-c)
+  (list (not (null? (Str8 index-of "text 1" w-told))) (not (null? (Str8 index-of "text 0" w-then)))))
+```
+---
+    (#t #t)
+
 ### a mask comes off four bytes round
 
 ```x
