@@ -123,6 +123,28 @@ pixels it drew. The host needs libSDL3 installed.
 ---
     (('key-down 1073741906 0 #f) #t)
 
+### wait answers when an event is waiting and leaves it for poll, and #f when none comes
+
+The first poll after a wait may answer nil, so the key is looked for in two.
+
+```x
+(do (import window/sdl)
+  (Sdl hint! "SDL_VIDEO_DRIVER" "dummy")
+  (Sdl hint! "SDL_RENDER_DRIVER" "software")
+  (def win (Sdl open "spec" 4 2 1))
+  (def drain (fn (self) (unless (null? (Sdl poll)) (self))))
+  (drain)
+  (def none (Sdl wait 20))
+  (Sdl post-key! 97)
+  (def some (Sdl wait 1000))
+  (def first-poll (Sdl poll))
+  (def got (if (null? first-poll) (Sdl poll) first-poll))
+  (Sdl close win)
+  (list none some got))
+```
+---
+    (#f #t ('key-down 97 0 #f))
+
 ### text! starts and stops SDL's text input, and a text event comes back from poll as its string
 
 SDL's text event: type at 0, the window's id at 16, then a pointer to the

@@ -23,6 +23,7 @@
 ;   (Sdl read-pixels win)       -> the drawn frame as an RGBA buffer
 ;   (Sdl poll)                  -> the next event, or nil
 ;   (Sdl poll win)              -> the same, the mouse in the picture's pixels
+;   (Sdl wait ms)               -> waits until poll has an event, ms at most
 ;   (Sdl post-key! code)        -> queues a key-down event, as a key press
 ;   (Sdl fullscreen! win on)    -> the window fullscreen on the desktop, or back,
 ;                                  and raised
@@ -430,6 +431,13 @@
         (sample "(Sdl raise! win)" "win"))
       (ptr-call (Sdl %sym "SDL_RaiseWindow") (List ref 0 win))
       win)
+
+    (method wait (self (param ms INTEGER "Milliseconds to wait at most"))
+      (doc "Wait until poll has an event to answer, which is left for it. A program with nothing to draw waits here between polls."
+        (note "The first poll after it may still answer nil, and the next one the event.")
+        (returns BOOLEAN "#t when an event is waiting, #f when the time passed first")
+        (sample "(Sdl wait 1000)" "#t"))
+      (not (= (& (ptr-call (Sdl %sym "SDL_WaitEventTimeout") 0 ms) 255) 0)))
 
     (method post-key! (self (param code INTEGER "An SDL keycode"))
       (doc "Queue a key-down event for code, as if it had been pressed: input for tests and replays."
