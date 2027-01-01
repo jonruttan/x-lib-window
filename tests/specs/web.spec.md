@@ -356,6 +356,34 @@ rows 1 to 2 as one run and row 6 as another, and none of rows 3 to 5.
 ---
     (#t () #t)
 
+### wait answers #t for a connection to take, the page's bytes or a queued event, and #f when none comes
+
+```x
+(do (import window/web) (import x/sys/socket)
+  (Web listen! "127.0.0.1" 0)
+  (def t-shut (Web wait 1000))
+  (def t-win (Web open "t" 2 1 1))
+  (def t-port (Socket local-port (Web %ref t-win (lit listener))))
+  (def t-none (Web wait 20))
+  (def t-c (Socket tcp-connect "127.0.0.1" t-port))
+  (def t-came (Web wait 1000))
+  (Socket send t-c (Str8 append "GET /socket HTTP/1.1\r\nUpgrade: websocket\r\n"
+                              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"))
+  (let next ((i 0))
+    (when (and (null? (Web %ref t-win (lit page))) (< i 50))
+      (do (Web wait 20) (Web poll) (next (+ i 1)))))
+  (def t-quiet (Web wait 20))
+  (Web post-key! 97)
+  (def t-key (Web wait 1000))
+  (def t-got (Web poll))
+  (Socket close t-c)
+  (def t-left (Web wait 1000))
+  (Web close t-win)
+  (list t-shut t-none t-came t-quiet t-key t-got t-left))
+```
+---
+    (#f #f #t #f #t ('key-down 97 0 0) #t)
+
 ### the page's density is kept, not queued; picture! sets the picture's size
 
 ```x

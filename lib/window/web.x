@@ -23,6 +23,7 @@
 ;   (Web show! win buf)         -> draw! then present!
 ;   (Web read-pixels win)       -> the frame drawn last
 ;   (Web poll)                  -> the next event, or nil
+;   (Web wait ms)               -> waits until poll has something to do, ms at most
 ;   (Web post-key! code)        -> queues a key-down event, as a key press
 ;   (Web fullscreen! win on)    -> asks the page for fullscreen, or back
 ;   (Web key name) (Web keys) (Web buttons) (Web axes) -> as Sdl's
@@ -265,6 +266,15 @@ connect();requestAnimationFrame(padLoop);
       (Str8 append "http://" (if (equal? host "0.0.0.0") "127.0.0.1" host) ":"
                    (Str8 str (Socket local-port (Web %ref win (lit listener)))) "/"))
 
+    (method %watched (self (param win VECTOR "A window from open"))
+      (doc "The sockets a window reads, as Sys poll takes them: the listener, the page and each pending connection."
+        (returns LIST "((FD in) ...)")
+        (sample "(Web %watched win)" "((5 in) (7 in))"))
+      (def page (Web %ref win (lit page)))
+      (def watch (List map (fn (_ c) (pair (Vector ref 0 c) (list (lit in)))) (Web %ref win (lit pending))))
+      (pair (pair (Web %ref win (lit listener)) (list (lit in)))
+            (if (null? page) watch (pair (pair page (list (lit in))) watch))))
+
     ; --- Serving: each call that touches the window serves first.
     ; A connection is pending until its request's head is whole: a vector of
     ; its fd, the head read so far, and the second after which it is closed
@@ -276,11 +286,7 @@ connect();requestAnimationFrame(padLoop);
         (returns ANY "nil")
         (sample "(Web %serve! win)" "nil"))
       (def lfd (Web %ref win (lit listener)))
-      (def page (Web %ref win (lit page)))
-      (def watch (List map (fn (_ c) (pair (Vector ref 0 c) (list (lit in)))) (Web %ref win (lit pending))))
-      (def ready (Sys poll (pair (pair lfd (list (lit in)))
-                                 (if (null? page) watch (pair (pair page (list (lit in))) watch)))
-                           0))
+      (def ready (Sys poll (Web %watched win) 0))
       ; The listener comes last: an upgrade closes the page it replaces, and
       ; an fd accepted first could take that number while it is still listed.
       (List for-each (fn (_ r)
@@ -752,6 +758,16 @@ connect();requestAnimationFrame(padLoop);
               (if (null? events) ()
                 (do (Web %set! win (lit events) (rest events))
                     (first events)))))))
+
+    (method wait (self (param ms INTEGER "Milliseconds to wait at most"))
+      (doc "Wait until poll has something to do: an event queued, or a socket with a connection or bytes to read. A program with nothing to draw waits here between polls."
+        (note "What woke it may be no event, as when the page says its size: poll may still answer nil.")
+        (returns BOOLEAN "#t when poll has something to do, #f when the time passed first or no window is open")
+        (sample "(Web wait 1000)" "#t"))
+      (def win (Web %window))
+      (match ((null? win) #f)
+             ((not (null? (Web %ref win (lit events)))) #t)
+             (#t (not (null? (Sys poll (Web %watched win) ms))))))
 
     (method post-key! (self (param code INTEGER "An SDL keycode"))
       (doc "Queue a key-down event, as a key pressed on the page would be."

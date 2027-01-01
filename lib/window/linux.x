@@ -20,6 +20,7 @@
 ;   (Linux show! win buf)       -> draw! then present!
 ;   (Linux read-pixels win)     -> the frame drawn last
 ;   (Linux poll)                -> the next event, or nil
+;   (Linux wait ms)             -> waits until poll has something to do, ms at most
 ;   (Linux post-key! code)      -> queues a key-down event, as a key press
 ;   (Linux fullscreen! win on)  -> win; the screen is always the window's
 ;   (Linux key name) (Linux keys) (Linux buttons) (Linux axes) -> as Sdl's
@@ -583,6 +584,16 @@
               (if (null? events) ()
                 (do (Linux %set! win (lit events) (rest events))
                     (first events)))))))
+
+    (method wait (self (param ms INTEGER "Milliseconds to wait at most"))
+      (doc "Wait until poll has something to do: an event queued, or an input device with bytes to read. A program with nothing to draw waits here between polls."
+        (note "The sound device is not fed while it waits: with a stream playing, wait for less than what the device has buffered.")
+        (returns BOOLEAN "#t when poll has something to do, #f when the time passed first or no window is open")
+        (sample "(Linux wait 1000)" "#t"))
+      (def win (Linux %window))
+      (match ((null? win) #f)
+             ((not (null? (Linux %ref win (lit events)))) #t)
+             (#t (not (null? (Sys poll (List map (fn (_ fd) (pair fd (list (lit in)))) (Linux %ref win (lit inputs))) ms))))))
 
     (method post-key! (self (param code INTEGER "An SDL keycode"))
       (doc "Queue a key-down event, as a key pressed would be."

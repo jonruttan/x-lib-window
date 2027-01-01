@@ -41,6 +41,31 @@ there, so open takes neither.
 ---
     (('key-down 1073742049 1 #f) ('key-down 97 1 #f) ('key-down 97 1 #t) ('key-up 97 1 #f))
 
+### wait answers #t for a device with bytes to read or a queued event, and #f when none comes
+
+A pipe stands in for the input device.
+
+```x
+(do (import window/linux) (import x/sys/posix)
+  (def win (Vector make 15 ()))
+  (def ends (Sys pipe))
+  (Linux %set! win (lit inputs) (list (first ends)))
+  (def shut (Linux wait 1000))
+  (%set-first! (Linux %window-cell) win)
+  (def none (Linux wait 20))
+  (File write (rest ends) "x" 1)
+  (def bytes (Linux wait 1000))
+  (Linux %set! win (lit inputs) ())
+  (Linux %queue! win (list (lit key-down) 97 0 #f))
+  (def queued (Linux wait 1000))
+  (%set-first! (Linux %window-cell) ())
+  (File close (first ends))
+  (File close (rest ends))
+  (list shut none bytes queued))
+```
+---
+    (#f #f #t #t)
+
 ## the picture's place
 
 ### whole multiples leave bars; fit keeps the shape and fills one way
